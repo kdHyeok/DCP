@@ -8,6 +8,7 @@ const { test } = require('node:test');
 const root = path.resolve(__dirname, '../plugins/dcp');
 const hooks = JSON.parse(fs.readFileSync(path.join(root, 'hooks/hooks.json'), 'utf8')).hooks;
 const skills = ['understanding', 'troubleshooting'];
+const components = [...skills, 'settings'];
 
 // Every run gets an empty home so the real ~/.dcp/learning.md never leaks into tests.
 function homeEnv(home = fs.mkdtempSync(path.join(os.tmpdir(), 'dcp-home-'))) {
@@ -156,7 +157,7 @@ test('Codex hook package selects the native manifest and real components', () =>
   const codex = JSON.parse(fs.readFileSync(path.join(root, '.codex-plugin/plugin.json'), 'utf8'));
   assert.equal(codex.name, 'dcp');
   assert.ok(fs.statSync(path.join(root, codex.hooks)).isFile());
-  for (const skill of skills) assert.ok(fs.statSync(path.join(root, codex.skills, skill, 'SKILL.md')).isFile());
+  for (const skill of components) assert.ok(fs.statSync(path.join(root, codex.skills, skill, 'SKILL.md')).isFile());
 });
 
 test('Claude Code package exposes the same plugin through its own manifests', () => {

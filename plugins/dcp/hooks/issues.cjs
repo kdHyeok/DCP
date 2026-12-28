@@ -61,6 +61,7 @@ function onTool(input, state, config) {
   const output = failureOutput(input);
   if (output === null) return null;
   const signature = tool.fingerprint(output);
+  const recall = config.troubleshooting.mode === 'on';
   const { exact, similar } = tool.matchFailure(output, signature, tool.loadIssues(config.dir));
   const { message, place } = tool.describeError(output);
   const log = path.join(state, 'failures.jsonl');
@@ -75,6 +76,7 @@ function onTool(input, state, config) {
     entry.last = Date.now();
     return ++entry.count;
   });
+  if (!recall) return null;
   const found = [...exact, ...similar].slice(0, 3);
   if (!found.length && count < 2) return null;
   const lines = [`[DCP 이슈] 실패 지문 ${signature}, 이 세션에서 ${count}번째.`];
@@ -100,7 +102,7 @@ function onStart(input, state, config) {
 
 function onStop(input, state, config) {
   // 백그라운드 작업을 기다리는 중이거나 훅 때문에 이어진 턴이면 다시 붙잡지 않는다.
-  if (input.stop_hook_active || input.background_tasks?.length) return null;
+  if (config.issues.mode === 'off' || input.stop_hook_active || input.background_tasks?.length) return null;
   const issues = tool.loadIssues(config.dir);
   const reasons = updateSession(state, input.session_id, (session) => {
     const found = [];
@@ -151,7 +153,7 @@ try {
   if (!handler || !/^[\w-]{1,128}$/.test(input.session_id ?? '')) throw new Error('Unsupported hook input');
   const root = findRoot(input.cwd ?? process.cwd());
   const config = root && loadConfig(root);
-  if (config && config.issues.mode !== 'off') {
+  if (config && (config.issues.mode !== 'off' || config.troubleshooting.mode !== 'off')) {
     const result = handler(input, stateDir(root), config);
     if (result) fs.writeSync(1, JSON.stringify(result) + '\n');
   }

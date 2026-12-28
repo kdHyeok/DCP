@@ -42,7 +42,8 @@ const logs = () => {
   const dir = path.join(home, '.dcp/state');
   return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => path.join(dir, name, 'failures.jsonl')).filter(fs.existsSync).map((file) => fs.readFileSync(file, 'utf8')).join('') : '';
 };
-const issueFiles = (dir = 'docs/issues') => fs.readdirSync(path.join(project, dir)).filter((name) => /^I-/.test(name)).sort().map((name) => path.join(project, dir, name, '이슈.md'));
+const issueFiles = (dir = '이슈') => fs.readdirSync(path.join(project, dir)).filter((name) => /^\d{4}-\d{2}-\d{2}$/.test(name)).flatMap((date) =>
+  fs.readdirSync(path.join(project, dir, date)).filter((name) => /^I-/.test(name)).sort().map((name) => path.join(project, dir, date, name)));
 
 const FAIL = (line, was) => `Exit code 1
 CartTest > 할인을 두 번 적용하지 않는다 FAILED
@@ -133,25 +134,68 @@ test('an unrelated failure never receives a past fix', () => {
   assert.equal(fail('Exit code 1\nSQLiteException: FOREIGN KEY constraint failed'), undefined);
 });
 
-function inject(skill, cwd = project) {
-  const result = spawnSync(process.execPath, [path.join(plugin, 'hooks', `${skill}.cjs`)], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', cwd }), encoding: 'utf8', env: env() });
+function inject(skill, cwd = project, hook_event_name = 'UserPromptSubmit') {
+  const result = spawnSync(process.execPath, [path.join(plugin, 'hooks', `${skill}.cjs`)], { input: JSON.stringify({ hook_event_name, cwd }), encoding: 'utf8', env: env() });
   return { ...result, text: result.stdout && JSON.parse(result.stdout).hookSpecificOutput.additionalContext };
 }
 
 test('off stops the instructions and every issue hook, and only for that feature', () => {
-  assert.match(inject('troubleshooting').text, /현재 모드: 물어보기\(ask\)/);
+  assert.match(inject('troubleshooting').text, /현재 모드: 이슈 기록 = 물어보기\(ask\), 트러블슈팅 = 켜기\(on\)/);
   ok('mode', '이슈', '끄기');
+  ok('mode', '트러블슈팅', '끄기');
   for (let i = 0; i < 3; i++) assert.equal(fail(FAIL(1, 2)), undefined);
   assert.equal(stop(), null);
   assert.equal(logs(), '');
-  const off = inject('troubleshooting');
-  assert.deepEqual([off.status, off.stdout, off.stderr], [0, '', '']);
-  assert.match(inject('understanding').text, /현재 모드: 물어보기/);
+  // 대화 중에 끄면 앞서 넣은 지침이 남으므로 한 줄로만 알린다.
+  assert.match(inject('troubleshooting').text, /^DCP 이슈 기록, 트러블슈팅: 꺼짐\..{0,60}$/);
+  assert.equal(inject('troubleshooting', project, 'SessionStart').stdout, '');
+  assert.match(inject('understanding').text, /현재 모드: 개념 학습 = 물어보기/);
   assert.ok(!fs.existsSync(path.join(project, '.dcp.json')), 'personal modes stay out of the repository');
   ok('mode', 'issues', 'auto');
-  assert.match(inject('troubleshooting').text, /현재 모드: 자동\(auto\)/);
+  assert.match(inject('troubleshooting').text, /이슈 기록 = 자동\(auto\), 트러블슈팅 = 끄기\(off\)/);
   ok('mode', 'learning', 'off');
-  assert.equal(inject('understanding').stdout, '');
+  assert.match(inject('understanding').text, /^DCP 개념 학습: 꺼짐/);
+});
+
+test('recording and past-fix lookup switch separately', () => {
+  ok('new', '할인 오류', '--sig', fingerprint(FAIL(1, 2)), '--error', 'x');
+  ok('mode', 'issues', 'off');
+  assert.match(fail(FAIL(1, 2)), /I-0001/);
+  fail('Exit code 1\nRangeError: a');
+  fail('Exit code 1\nRangeError: a');
+  assert.equal(stop(), null, 'nothing is requested while recording is off');
+  ok('mode', 'issues', 'auto');
+  ok('mode', 'troubleshooting', 'off');
+  assert.equal(fail(FAIL(1, 2)), undefined, 'no past fix while lookup is off');
+  assert.match(stop().reason, /RangeError/);
+});
+
+test('dev records without asking, stu checks concepts, off stops everything', () => {
+  const preset = () => JSON.parse(ok('status')).preset;
+  assert.equal(preset(), 'stu', 'the defaults are the study mode');
+  assert.match(ok('mode', 'dev'), /^모드: 개발\(dev\)\n이슈 기록: 자동\(auto\), 트러블슈팅: 켜기\(on\), 개념 학습: 끄기\(off\)\n$/);
+  assert.match(inject('understanding').text, /^DCP 개념 학습: 꺼짐/);
+  assert.match(inject('troubleshooting').text, /이슈 기록 = 자동\(auto\)/);
+  ok('mode', '학습');
+  assert.equal(preset(), 'stu');
+  assert.match(inject('understanding').text, /개념 학습 = 물어보기/);
+  ok('mode', 'issues', 'off');
+  assert.match(ok('mode'), /^모드: 직접 설정/);
+  ok('mode', 'off');
+  assert.equal(fail(FAIL(1, 2)), undefined);
+  assert.match(ok('mode', 'dev', '--global'), /주의: .+이 PC의 이 프로젝트/, 'the project choice still wins');
+  ok('mode', 'default');
+  assert.equal(preset(), 'dev');
+});
+
+test('status lists unsolved issues first and works outside a project', () => {
+  ok('new', '첫 문제');
+  solve(issueFiles()[0]);
+  ok('new', '둘째 문제');
+  const { issues } = JSON.parse(ok('status'));
+  assert.deepEqual([issues.total, issues.open, issues.recent.map((issue) => issue.id)], [2, 1, ['I-0002', 'I-0001']]);
+  const outside = spawnSync(process.execPath, [TOOL, 'status'], { cwd: home, encoding: 'utf8', env: env() });
+  assert.equal(JSON.parse(outside.stdout).project, null);
 });
 
 test('modes resolve from personal project, shared file, global, then default', () => {
@@ -168,7 +212,7 @@ test('modes resolve from personal project, shared file, global, then default', (
   assert.match(issues(), /auto.+\.dcp\.json/);
   const user = JSON.parse(fs.readFileSync(path.join(home, '.dcp/config.json'), 'utf8'));
   assert.deepEqual(user, { issues: 'ask', projects: {} });
-  for (const args of [['issues', 'maybe'], ['other', 'auto'], ['issues'], ['issues', 'auto', '--team']]) assert.equal(cli('mode', ...args).status, 1, args.join(' '));
+  for (const args of [['issues', 'maybe'], ['troubleshooting', 'auto'], ['other', 'auto'], ['issues'], ['issues', 'auto', '--team']]) assert.equal(cli('mode', ...args).status, 1, args.join(' '));
 });
 
 test('a broken setting is reported instead of silently turning a feature back on', () => {
@@ -187,17 +231,18 @@ test('folders without git or .dcp.json are not treated as projects', () => {
   for (let i = 0; i < 2; i++) assert.equal(fail(FAIL(1, 2)), undefined);
   assert.equal(stop(), null);
   assert.equal(cli('mode', 'issues', 'auto').status, 1);
-  assert.match(ok('mode', 'issues', 'auto', '--global'), /프로젝트 밖/);
+  assert.match(ok('mode', 'issues', 'auto', '--global'), /이슈 기록: 자동/);
+  assert.match(ok('mode'), /프로젝트 밖/);
   assert.match(inject('understanding').text, /현재 모드/);
 });
 
 test('a custom folder and extra watched commands work, but not outside the project', () => {
   fs.writeFileSync(path.join(project, '.dcp.json'), JSON.stringify({ keep: 1, watch: ['\\bmytool\\b', '('] }));
-  ok('dir', './이슈/');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(project, '.dcp.json'), 'utf8')), { keep: 1, watch: ['\\bmytool\\b', '('], issueDir: '이슈' });
+  ok('dir', './docs/issues/');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(project, '.dcp.json'), 'utf8')), { keep: 1, watch: ['\\bmytool\\b', '('], issueDir: 'docs/issues' });
   ok('new', '사용자 도구 실패');
-  assert.equal(issueFiles('이슈').length, 1);
-  assert.match(fs.readFileSync(path.join(project, '이슈/목록.md'), 'utf8'), /I-0001/);
+  assert.equal(issueFiles('docs/issues').length, 1);
+  assert.match(fs.readFileSync(path.join(project, 'docs/issues/목록.md'), 'utf8'), /I-0001/);
   fail('Exit code 1\nError: custom', { command: 'mytool build', cwd: path.join(project, 'src') });
   assert.match(logs(), /custom/);
   const before = fs.readFileSync(path.join(project, '.dcp.json'), 'utf8');
@@ -206,11 +251,11 @@ test('a custom folder and extra watched commands work, but not outside the proje
 });
 
 test('find matches ids exactly and words loosely', () => {
-  ok('new', '외래 키 오류로 저장 실패', '--error', 'FOREIGN KEY constraint failed (code 787)', '--refs', 'F13,ARC-04,#42');
-  for (const query of ['F13', 'arc-04', '#42', 'I-0001', 'FOREIGN KEY constraint failed', '외래 키 오류']) assert.match(ok('find', query), /I-0001/, query);
+  ok('new', '외래 키 오류로 저장 실패', '--error', 'FOREIGN KEY constraint failed 810 !== 900', '--refs', 'F13,ARC-04,#42');
+  for (const query of ['F13', 'arc-04', '#42', 'I-0001', 'FOREIGN KEY constraint failed', '외래 키 오류', '810 !== 900']) assert.match(ok('find', query), /I-0001/, query);
   ok('new', 'Say "hi": utf8 깨짐 C:\\a', '--error', 'path C:\\a');
   assert.match(ok('find', 'utf8'), /I-0002 \[조사중\] Say "hi": utf8 깨짐 C:\\a →/);
-  for (const query of ['F1', '#4', '카메라 권한 거부']) assert.match(ok('find', query), /과거 이슈 없음/, query);
+  for (const query of ['F1', '#4', '카메라 권한 거부', '811 !== 900']) assert.match(ok('find', query), /과거 이슈 없음/, query);
 });
 
 test('check reports missing summaries, links, evidence and private data', () => {
@@ -225,7 +270,7 @@ test('check reports missing summaries, links, evidence and private data', () => 
 test('issues created at the same time get different numbers', async () => {
   await Promise.all([1, 2, 3, 4, 5].map((n) => new Promise((done) =>
     spawn(process.execPath, [TOOL, 'new', `동시 ${n}`], { cwd: project, env: env() }).on('close', done))));
-  assert.deepEqual(issueFiles().map((file) => path.basename(path.dirname(file)).slice(0, 6)), ['I-0001', 'I-0002', 'I-0003', 'I-0004', 'I-0005']);
+  assert.deepEqual(issueFiles().map((file) => path.basename(file).slice(0, 6)), ['I-0001', 'I-0002', 'I-0003', 'I-0004', 'I-0005']);
 });
 
 test('session start lists only open issues', () => {

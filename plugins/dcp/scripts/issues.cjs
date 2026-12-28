@@ -5,7 +5,6 @@ const os = require('node:os');
 const path = require('node:path');
 
 const TEMPLATE = path.join(__dirname, '../skills/troubleshooting/template.md');
-const DIR_PATTERN = /^(I-\d{4})-[^\\/]+$/;
 const ENUMS = {
   status: ['조사중', '해결', '보류', '재발'],
   type: ['버그', '성능', '환경', '데이터', '보안'],
@@ -14,6 +13,7 @@ const ENUMS = {
 };
 const LISTS = ['refs', 'files', 'signatures', 'errors', 'tags', 'commits'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const FILE = /^(I-\d{4,})-.+\.md$/;
 const read = (file) => fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
 
 // ---------- 문자열 처리 ----------
@@ -124,16 +124,22 @@ function summaryFields(content) {
   return fields;
 }
 
+// 이슈 파일은 <이슈 폴더>/<날짜>/I-0001-제목.md에 있다.
+function issuePaths(root) {
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root).filter((name) => DATE.test(name)).flatMap((date) =>
+    fs.readdirSync(path.join(root, date)).filter((name) => FILE.test(name)).map((name) => ({ id: name.match(FILE)[1], date, name })))
+    .sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+}
+
 function loadIssues(root) {
-  if (!root || !fs.existsSync(root)) return [];
-  return fs.readdirSync(root).filter((name) => DIR_PATTERN.test(name)).sort().flatMap((dir) => {
-    const file = path.join(root, dir, '이슈.md');
-    if (!fs.existsSync(file)) return [];
+  return issuePaths(root).map(({ id, date, name }) => {
+    const file = path.join(root, date, name);
     const content = read(file);
     const header = parseHeader(content);
     const lists = Object.fromEntries(LISTS.map((key) => [key, header?.[key] ?? []]));
-    return [{ title: '', status: '', ...header, ...lists, id: header?.id ?? dir.slice(0, 6),
-      dir, file, content, valid: header !== null, summary: summaryFields(content), mtime: fs.statSync(file).mtimeMs }];
+    return { title: '', status: '', ...header, ...lists, id: header?.id ?? id, fileId: id, date, path: `${date}/${name}`,
+      file, content, valid: header !== null, summary: summaryFields(content), mtime: fs.statSync(file).mtimeMs };
   });
 }
 
@@ -153,7 +159,8 @@ function search(query, issues) {
     return issues.filter((issue) => words(issue.content).includes(key));
   }
   const words = tokens(query);
-  if (!words.length) return [];
+  // "810 !== 900"처럼 숫자와 기호뿐이면 적힌 그대로 찾는다.
+  if (!words.length) return key ? issues.filter((issue) => issue.content.toLowerCase().includes(key)) : [];
   return issues.map((issue) => {
     const strong = normalize([issue.title, ...issue.tags, ...issue.errors, ...Object.values(issue.summary)].join(' '));
     const weak = normalize(issue.content);
@@ -185,7 +192,7 @@ function brief(issue) {
 
 function writeList(root) {
   const cell = (value) => String(value ?? '').replaceAll('|', '\\|').replaceAll('\n', ' ');
-  const row = (issue) => `| [${issue.id}](<${issue.dir}/이슈.md>) | ${
+  const row = (issue) => `| [${issue.id}](<${issue.path}>) | ${
     [issue.title, issue.status, issue.type, issue.severity, issue.refs.join(', '), issue.created, issue.portfolio].map(cell).join(' | ')} |`;
   const issues = loadIssues(root).reverse();
   if (!issues.length) return;
@@ -201,13 +208,13 @@ function writeList(root) {
 
 function checkIssue(issue) {
   const errors = [];
-  const need = (ok, message) => { if (!ok) errors.push(`${issue.dir} → ${message}`); };
+  const need = (ok, message) => { if (!ok) errors.push(`${issue.path} → ${message}`); };
   need(issue.valid, '머리말(---)이 없습니다');
   if (!issue.valid) return errors;
-  need(issue.dir.startsWith(`${issue.id}-`), 'id와 폴더 번호가 다릅니다');
+  need(issue.id === issue.fileId, 'id와 파일 이름의 번호가 다릅니다');
   need(issue.title, 'title이 비었습니다');
   for (const [key, values] of Object.entries(ENUMS)) need(values.includes(issue[key]), `${key}는 ${values.join(' | ')} 중 하나입니다`);
-  need(DATE.test(issue.created ?? ''), 'created 날짜를 확인하세요');
+  need(issue.created === issue.date, 'created와 폴더 날짜가 다릅니다');
   need(issue.summary['증상'], '빠른 요약의 증상이 비었습니다');
   if (issue.status === '해결') {
     need(DATE.test(issue.resolved ?? ''), '해결된 이슈에는 resolved 날짜가 필요합니다');
@@ -233,22 +240,22 @@ function today() {
 
 function createIssue(root, { title, type = '버그', severity = '보통', refs = [], signatures = [], errors = [] }) {
   if (!title) throw Error('제목이 필요합니다');
-  const slug = title.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-/, '').slice(0, 40).replace(/-$/, '');
+  const slug = mask(title).normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-/, '').slice(0, 40).replace(/-$/, '');
   if (!slug) throw Error('제목에 글자나 숫자가 필요합니다');
   fs.mkdirSync(root, { recursive: true });
-  const { id, dir } = withLock(path.join(root, '.lock'), () => {
-    const last = Math.max(0, ...fs.readdirSync(root).map((name) => Number(name.match(DIR_PATTERN)?.[1].slice(2) ?? 0)));
-    const next = `I-${String(last + 1).padStart(4, '0')}`;
-    const target = path.join(root, `${next}-${slug}`);
-    fs.mkdirSync(path.join(target, '증거'), { recursive: true });
-    return { id: next, dir: target };
-  });
+  const created = today();
   const list = (values) => `[${values.map((value) => JSON.stringify(mask(value))).join(', ')}]`;
   const name = mask(title).replace(/\s+/g, ' ').trim();
-  const values = { id, title: /[:#"'\[\]{}&*!|>%@`\\]/.test(name) ? JSON.stringify(name) : name, type, severity, created: today(),
-    refs: list(refs), signatures: `[${signatures.join(', ')}]`, errors: list(errors) };
-  const file = path.join(dir, '이슈.md');
-  fs.writeFileSync(file, read(TEMPLATE).replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? ''));
+  const file = withLock(path.join(root, '.lock'), () => {
+    const last = Math.max(0, ...issuePaths(root).map((issue) => Number(issue.id.slice(2))));
+    const id = `I-${String(last + 1).padStart(4, '0')}`;
+    const values = { id, title: /[:#"'\[\]{}&*!|>%@`\\]/.test(name) ? JSON.stringify(name) : name, type, severity, created,
+      refs: list(refs), signatures: `[${signatures.join(', ')}]`, errors: list(errors) };
+    const target = path.join(root, created, `${id}-${slug}.md`);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, read(TEMPLATE).replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? ''));
+    return target;
+  });
   writeList(root);
   return file;
 }

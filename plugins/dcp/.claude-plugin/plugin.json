@@ -5,5 +5,6 @@
   "author": {
     "name": "Donghyeok"
   },
-  "hooks": "./hooks/claude.json"
+  "hooks": "./hooks/claude.json",
+  "types": "./types/index.d.ts"
 }

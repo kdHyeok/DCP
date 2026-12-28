@@ -2,7 +2,7 @@
 
 Codex와 Claude Code가 기능을 구현하는 동안, 그 구현에 쓰인 CS 지식을 사용자가 쌓아 가도록 돕는 플러그인입니다.
 반복된 실패는 이슈 문서로 남기고, 같은 오류가 다시 나면 과거 해결법을 바로 찾아 줍니다.
-기능마다 자동 / 물어보기 / 끄기를 고를 수 있습니다.
+`/dcp dev`(개발)와 `/dcp stu`(학습)로 일하는 방식을 바꿉니다.
 
 ## 동작
 
@@ -29,18 +29,27 @@ Codex와 Claude Code가 기능을 구현하는 동안, 그 구현에 쓰인 CS �
 - [x] 이벤트 루프 | 시스템 기초 | 내프로젝트: 비동기 큐 | 2026-11-03
 ```
 
-### 이슈 기록 (`troubleshooting`)
+### 이슈 기록과 트러블슈팅 (`troubleshooting`)
 
 ```text
 빌드·테스트·실행 실패 → 훅이 오류 지문을 만들어 저장
-  ├─ 같은 오류나 비슷한 이슈가 있음 → 원인·해결·"하지 말 것"을 AI에게 바로 전달
+  ├─ [트러블슈팅] 같은 오류나 비슷한 이슈가 있음 → 원인·해결·"하지 말 것"을 AI에게 바로 전달
   └─ 없음 → 평소대로 조사
-턴 종료 → 같은 실패가 2번 이상인데 이슈가 없거나, 해결했던 문제가 다시 나왔으면 한 번 요청
+[이슈 기록] 턴 종료 → 같은 실패가 2번 이상인데 이슈가 없거나, 해결했던 문제가 다시 나왔으면 한 번 요청
   ├─ 자동: 묻지 않고 기록하고 번호를 알림
   └─ 물어보기: 기록 / 건너뛰기 / 앞으로 이 프로젝트는 자동으로 기록
 ```
 
-- 이슈는 프로젝트의 `docs/issues/I-0001-제목/이슈.md`에 저장하고, 화면과 GIF는 옆의 `증거/`에 둡니다. `목록.md`는 자동으로 만듭니다.
+- 이슈는 날짜별로 저장합니다. `목록.md`는 자동으로 만듭니다. 폴더 이름은 `.dcp.json`에서 바꿀 수 있습니다.
+
+```text
+이슈/
+  목록.md
+  2026-12-28/
+    I-0001-쿠폰-할인이-두-번-적용됨.md
+    증거/I-0001/          화면, GIF
+```
+
 - 문서 앞의 `빠른 요약`(증상·원인·해결·하지 말 것·확인 명령)은 AI가 다음에 찾아 쓰고, 뒤의 자세한 과정과 전후 비교는 사람이 읽습니다. 구조는 [템플릿](plugins/dcp/skills/troubleshooting/template.md)을 따릅니다.
 - 첫 시도에 풀린 오타나 먼저 쓴 테스트의 예정된 실패는 기록하지 않습니다. 못 푼 문제는 `조사중`으로 남깁니다.
 - 실패 원본은 저장소가 아닌 `~/.dcp/state/`에 저장하며, 토큰·이메일·카드번호 같은 패턴을 가립니다.
@@ -50,20 +59,39 @@ Codex와 Claude Code가 기능을 구현하는 동안, 그 구현에 쓰인 CS �
 
 ## 모드
 
-| 모드 | 개념 학습 (`learning`) | 이슈 기록 (`issues`) |
-|---|---|---|
-| 자동 `auto` | 묻지 않고 후보를 학습 목록에 쌓음 | 묻지 않고 기록 |
-| 물어보기 `ask` (기본) | 모르는 개념을 선택지로 물음 | 기록 전에 선택지로 물음 |
-| 끄기 `off` | 지침을 넣지 않음 | 지침, 실패 저장, 과거 검색을 모두 멈춤 |
+지금 어떻게 일할지에 맞춰 모드를 고릅니다.
 
-대화에서 "이슈 기록은 자동으로 해줘", "모든 프로젝트에서 개념 학습 꺼줘", "지금 DCP 모드 뭐야?"처럼 말하면 `settings` 스킬이 바꿉니다. 직접 실행할 수도 있습니다. `dcp.cjs`는 복제한 저장소의 `plugins/dcp/scripts/`에 있습니다.
+| 모드 | 이럴 때 | 이슈 기록 | 과거 해결법 전달 | 모르는 개념 확인 |
+|---|---|---|---|---|
+| 개발 `dev` | 빠르게 만들면서 기록은 남기고 싶을 때 | 묻지 않고 기록 | 켬 | 끔 |
+| 학습 `stu` (기본) | 모르는 것을 확인하면서 문제를 풀 때 | 물어보고 기록 | 켬 | 켬 |
+| 끄기 `off` | DCP 없이 작업할 때 | 끔 | 끔 | 끔 |
+
+### Claude Code
+
+| 명령 | 하는 일 |
+|---|---|
+| `/dcp dev` | 개발 모드로 전환 |
+| `/dcp stu` | 학습 모드로 전환 |
+| `/dcp off` | 모두 끄기 |
+| `/dcp` | 제어판 열기 |
+| `/dcp band` | 입력창 위 표시를 숨기거나 보이기 |
+
+제어판에서는 모드를 버튼으로 바꾸고, 필요하면 기능을 하나씩 조정합니다. 최근 이슈와 쌓인 학습 개념 수도 볼 수 있습니다. 입력창 위에는 현재 모드가 표시됩니다.
+
+명령 뒤에 `--global`을 붙이면 모든 프로젝트에, `--shared`를 붙이면 `.dcp.json`에 저장합니다. 없으면 이 PC의 이 프로젝트에만 적용합니다.
+
+### Codex와 말로 바꾸기
+
+Codex에는 제어판과 `/dcp` 명령이 없습니다. "학습 모드로 바꿔줘", "모든 프로젝트에서 dcp dev로 해줘"처럼 말하면 `settings` 스킬이 바꿉니다. 이 방법은 Claude Code에서도 됩니다.
+
+직접 실행할 수도 있습니다. `dcp.cjs`는 복제한 저장소의 `plugins/dcp/scripts/`에 있습니다.
 
 ```powershell
 node dcp.cjs mode                          # 현재 모드 확인
-node dcp.cjs mode issues auto              # 이 PC의 이 프로젝트만
-node dcp.cjs mode issues auto --global     # 이 PC의 모든 프로젝트
-node dcp.cjs mode issues auto --shared     # .dcp.json에 저장해 저장소와 함께 공유
-node dcp.cjs mode issues default           # 이 프로젝트의 개인 설정 지우기
+node dcp.cjs mode dev --global
+node dcp.cjs mode issues auto              # 기능 하나만 바꾸기
+node dcp.cjs mode default                  # 이 프로젝트의 개인 설정 지우기
 ```
 
 `이 PC의 이 프로젝트` → `.dcp.json` → `이 PC의 기본값` 순으로 먼저 있는 값을 씁니다. 개인 설정은 `~/.dcp/config.json`에 있습니다. 설정 파일이 깨지면 기본값으로 돌아가지 않고 오류를 알립니다.
@@ -74,7 +102,8 @@ node dcp.cjs mode issues default           # 이 프로젝트의 개인 설정 �
 {
   "issues": "auto",
   "learning": "ask",
-  "issueDir": "이슈",
+  "troubleshooting": "on",
+  "issueDir": "docs/issues",
   "watch": ["\\bmytool\\b"]
 }
 ```
@@ -101,7 +130,8 @@ node dcp.cjs check
 - `plugins/dcp/hooks/hooks.json`: 두 도구가 함께 쓰는 훅 등록. Claude Code에만 있는 `PostToolUseFailure`는 `claude.json`에 따로 둡니다.
 - `plugins/dcp/hooks/understanding.cjs`, `troubleshooting.cjs`: 지침, 현재 모드, 학습 목록이나 도구 경로를 전달. 공통 처리는 `inject.cjs`에 있습니다.
 - `plugins/dcp/hooks/issues.cjs`: 실패 저장, 과거 이슈 전달, 턴 종료 요청
-- `plugins/dcp/scripts/`: 명령줄 `dcp.cjs`, 설정 `config.cjs`, 이슈 함수 `issues.cjs`
+- `plugins/dcp/hooks/panel/register.tsx`: Claude Code 전용 제어판과 슬래시 명령. `claude.json`이 불러오며 Codex는 읽지 않습니다.
+- `plugins/dcp/scripts/`: 명령줄 `dcp.cjs`, 설정 `config.cjs`, 이슈 함수 `issues.cjs`, 학습 목록 `learning.cjs`
 - `plugins/dcp/skills/`: `understanding`, `troubleshooting`(템플릿 포함), `settings`
 - `.agents/plugins/marketplace.json`: 설치할 수 있는 로컬 마켓플레이스
 - `plugins/dcp/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: Claude Code용 매니페스트와 마켓플레이스. Codex는 `.codex-plugin`을 먼저 읽으므로 영향받지 않습니다.
@@ -158,6 +188,7 @@ Codex는 설치 후 `/hooks`에서 DCP의 훅 7개를 검토·신뢰 승인한 �
 
 ```powershell
 npm test
+claude plugin test plugins/dcp     # 제어판과 슬래시 명령
 ```
 
 자동 검사는 지침 주입과 학습 목록 정리, 모드 우선순위와 끄기, 실패 감지와 지문, 비밀값 가리기, 반복 실패부터 기록·재발까지의 흐름, 검색과 검사, 한글·공백 경로에서 등록된 명령 실행을 확인합니다. 임시 HOME을 쓰므로 실제 `~/.dcp`는 건드리지 않습니다.
@@ -166,11 +197,11 @@ npm test
 1. 작은 기능을 구현하게 합니다. 완료 후 CS 개념 선택지가 나오고, 문법·도구 사용법은 후보에 없는지 확인합니다.
 2. 개념 하나를 고르고 `나중에`를 선택합니다. `~/.dcp/learning.md`에 `[ ]`로, 고르지 않은 개념은 `[x]`로 기록되는지 확인합니다.
 3. 새 채팅에서 `아까 몰랐던 거 설명해줘`라고 묻습니다. 목록을 읽고 그림을 포함해 설명하는지 확인합니다.
-4. 같은 테스트를 두 번 실패시킵니다. 턴이 끝날 때 기록 선택지가 나오고, `기록`을 고르면 `docs/issues/`에 문서가 생기는지 확인합니다.
+4. 같은 테스트를 두 번 실패시킵니다. 턴이 끝날 때 기록 선택지가 나오고, `기록`을 고르면 `이슈/날짜/`에 문서가 생기는지 확인합니다.
 5. 이슈를 해결로 바꾼 뒤 새 채팅에서 같은 실패를 냅니다. 과거 원인과 해결법을 먼저 언급하는지 확인합니다.
-6. "이슈 기록 꺼줘"라고 한 뒤 같은 실패를 냅니다. 아무 요청도 나오지 않는지 확인합니다.
+6. `/dcp off`로 끄고 같은 실패를 냅니다. 기록 요청이 나오지 않는지 확인합니다.
 
-0.3.0은 자동 검사만 통과했고 위 대화 시나리오는 아직 검증하지 않았습니다. 확인한 범위는 [0.3.0 검증 기록](docs/validation/2026-12-28-issue-tracking.md)에 있습니다.
+0.3.0은 Claude Code에서 4번의 감지와 기록을 확인했고, 나머지 시나리오는 아직 검증하지 않았습니다. 확인한 범위는 [0.3.0 검증 기록](docs/validation/2026-12-28-issue-tracking.md)에 있습니다.
 이전 버전의 실제 런타임 기록은 [0.2.0](docs/validation/2026-11-03-codex-compatibility.md)과 [0.1.2](docs/validation/2026-11-01-auto-hooks.md)를 참고하세요.
 
 ## 한계
