@@ -1,8 +1,10 @@
 {
   "name": "dcp",
-  "version": "0.2.0",
-  "description": "Donghyeok Custum Plugin: 구현에 쓰인 CS 개념을 선택지로 확인해 학습 목록에 쌓고, 의미 있는 문제 해결 과정을 트러블슈팅 문서로 남깁니다.",
+  "version": "0.3.0",
+  "description": "Donghyeok Custum Plugin: 구현에 쓰인 CS 개념을 학습 목록에 쌓고, 반복된 실패를 자동으로 이슈로 기록해 같은 오류가 나면 과거 해결법을 찾아 줍니다.",
   "author": {
     "name": "Donghyeok"
-  }
+  },
+  "hooks": "./hooks/claude.json",
+  "types": "./types/index.d.ts"
 }
