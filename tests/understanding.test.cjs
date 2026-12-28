@@ -92,8 +92,9 @@ test('a missing skill reports a hook failure', () => {
   for (const skill of skills) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcp-hook-test-'));
     try {
-      for (const file of [`${skill}.cjs`, 'inject.cjs']) fs.copyFileSync(path.join(root, 'hooks', file), path.join(dir, file));
-      const result = runHook('{"hook_event_name":"SessionStart"}', path.join(dir, `${skill}.cjs`));
+      fs.cpSync(root, dir, { recursive: true });
+      fs.rmSync(path.join(dir, 'skills', skill), { recursive: true });
+      const result = runHook('{"hook_event_name":"SessionStart"}', path.join(dir, 'hooks', `${skill}.cjs`));
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
       assert.match(result.stderr, /^DCP:/);
@@ -142,10 +143,11 @@ test('an unreadable learning list still injects the instructions', () => {
   fs.rmSync(home, { recursive: true });
 });
 
-test('the troubleshooting hook points at a template that exists', () => {
+test('the troubleshooting hook points at a tool and template that exist', () => {
   const output = context(runHook('{"hook_event_name":"SessionStart"}', path.join(root, 'hooks/troubleshooting.cjs')));
   const template = /템플릿: (.+)$/.exec(output)[1];
   assert.ok(fs.statSync(template).isFile());
+  assert.ok(fs.statSync(/도구: node "(.+)"$/m.exec(output)[1]).isFile());
 });
 
 test('Codex hook package selects the native manifest and real components', () => {

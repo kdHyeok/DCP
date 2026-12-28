@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('node:path').join(process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT,'hooks/issues.cjs'))\"",
+            "timeout": 15,
+            "statusMessage": "DCP 과거 이슈 검색"
+          }
+        ]
+      }
+    ]
+  }
+}

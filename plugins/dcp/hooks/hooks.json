@@ -14,6 +14,12 @@
             "command": "node -e \"require(require('node:path').join(process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT,'hooks/troubleshooting.cjs'))\"",
             "timeout": 10,
             "statusMessage": "DCP 트러블슈팅 기록 지침 로드"
+          },
+          {
+            "type": "command",
+            "command": "node -e \"require(require('node:path').join(process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT,'hooks/issues.cjs'))\"",
+            "timeout": 15,
+            "statusMessage": "DCP 미해결 이슈 확인"
           }
         ]
       }
@@ -32,6 +38,31 @@
             "command": "node -e \"require(require('node:path').join(process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT,'hooks/troubleshooting.cjs'))\"",
             "timeout": 10,
             "statusMessage": "DCP 트러블슈팅 기록 절차 유지"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('node:path').join(process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT,'hooks/issues.cjs'))\"",
+            "timeout": 15,
+            "statusMessage": "DCP 실패 확인"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"require(require('node:path').join(process.env.PLUGIN_ROOT||process.env.CLAUDE_PLUGIN_ROOT,'hooks/issues.cjs'))\"",
+            "timeout": 15,
+            "statusMessage": "DCP 이슈 기록 확인"
           }
         ]
       }

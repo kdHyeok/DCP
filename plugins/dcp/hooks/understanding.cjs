@@ -26,4 +26,4 @@ function learningBlock() {
   ].join('\n');
 }
 
-inject('understanding', learningBlock);
+inject('understanding', 'learning', learningBlock);
