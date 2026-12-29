@@ -1,0 +1,8 @@
+{
+  "name": "dcp-sync",
+  "version": "0.1.0",
+  "description": "개인 GitHub 비공개 저장소와 이 PC의 설정을 비교하고 선택한 변경 사항을 동기화합니다.",
+  "author": {
+    "name": "Donghyeok"
+  }
+}

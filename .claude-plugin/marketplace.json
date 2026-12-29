@@ -9,6 +9,12 @@
       "source": "./plugins/dcp",
       "description": "구현에 쓰인 CS 개념을 학습 목록에 쌓고, 반복된 실패를 자동으로 이슈로 기록해 같은 오류가 나면 과거 해결법을 찾아 줍니다.",
       "category": "productivity"
+    },
+    {
+      "name": "dcp-sync",
+      "source": "./plugins/dcp-sync",
+      "description": "개인 GitHub 비공개 저장소를 통해 PC 설정을 비교하고 동기화합니다.",
+      "category": "productivity"
     }
   ]
 }

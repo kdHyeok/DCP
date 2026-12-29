@@ -4,6 +4,10 @@ Codex와 Claude Code가 기능을 구현하는 동안, 그 구현에 쓰인 CS �
 반복된 실패는 이슈 문서로 남기고, 같은 오류가 다시 나면 과거 해결법을 바로 찾아 줍니다.
 Claude Code에서는 `/dcp dev`(개발)와 `/dcp stu`(학습)를, Codex에서는 채팅에 `dcp dev`와 `dcp stu`를 입력해 일하는 방식을 바꿉니다.
 
+## 별도 플러그인 DCP Sync
+
+채팅에서 `dcp diff`로 개인 비공개 저장소와 PC 설정을 비교하고 `dcp push`, `dcp pull`로 변경된 파일을 선택해 동기화합니다. 기존 DCP와 독립적으로 설치합니다. [설치와 사용법](plugins/dcp-sync/README.md)
+
 ## 동작
 
 ### 개념 학습 (`understanding`)
