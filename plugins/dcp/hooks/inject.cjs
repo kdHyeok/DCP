@@ -11,7 +11,7 @@ module.exports = function inject(skill, features, extra = () => '') {
     if (!input || !['SessionStart', 'UserPromptSubmit'].includes(input.hook_event_name)) {
       throw new Error('Unsupported hook event');
     }
-    const config = loadConfig(findRoot(input.cwd ?? process.cwd()));
+    const config = loadConfig(findRoot(input.cwd ?? process.cwd()), input.session_id);
     const labels = features.map((feature) => FEATURES[feature].label);
     let parts;
     if (features.every((feature) => config[feature].mode === 'off')) {

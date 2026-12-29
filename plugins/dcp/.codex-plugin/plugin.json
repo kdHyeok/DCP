@@ -1,15 +1,17 @@
 {
   "name": "dcp",
-  "version": "0.3.0",
+  "version": "0.4.3",
   "description": "Donghyeok Custum Plugin: 구현에 쓰인 CS 개념을 학습 목록에 쌓고, 반복된 실패를 자동으로 이슈로 기록해 같은 오류가 나면 과거 해결법을 찾아 줍니다.",
   "author": {
     "name": "Donghyeok"
   },
   "skills": "./skills/",
-  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./codex.mcp.json",
+  "hooks": ["./hooks/hooks.json", "./hooks/codex.json"],
   "interface": {
     "displayName": "DCP",
     "shortDescription": "개념 학습 목록과 이슈 자동 기록",
+    "defaultPrompt": ["dcp status", "dcp dev", "dcp stu"],
     "category": "Productivity",
     "capabilities": [
       "Instructions",

@@ -156,7 +156,8 @@ test('Codex hook package selects the native manifest and real components', () =>
   assert.equal(fs.existsSync(path.join(root, 'plugin.json')), false);
   const codex = JSON.parse(fs.readFileSync(path.join(root, '.codex-plugin/plugin.json'), 'utf8'));
   assert.equal(codex.name, 'dcp');
-  assert.ok(fs.statSync(path.join(root, codex.hooks)).isFile());
+  assert.deepEqual(codex.hooks, ['./hooks/hooks.json', './hooks/codex.json']);
+  for (const file of codex.hooks) assert.ok(fs.statSync(path.join(root, file)).isFile());
   for (const skill of components) assert.ok(fs.statSync(path.join(root, codex.skills, skill, 'SKILL.md')).isFile());
 });
 

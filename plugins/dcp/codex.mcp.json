@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "dcp": {
+      "command": "node",
+      "args": ["scripts/mcp.cjs"],
+      "cwd": "./"
+    }
+  }
+}

@@ -1,7 +1,9 @@
-// 기능별 모드와 프로젝트 설정. 먼저 찾은 값을 쓴다: 이 PC의 프로젝트별 값 → .dcp.json → 이 PC의 기본값 → DCP 기본값
+// 설정 우선순위는 채팅 → 개인 프로젝트 → .dcp.json → 개인 기본값 → DCP 기본값이다.
 const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
+const { withLock } = require('./issues.cjs');
 
 const MODES = { auto: '자동', ask: '물어보기', on: '켜기', off: '끄기' };
 const FEATURES = {
@@ -25,6 +27,13 @@ function configError(message) {
   return Object.assign(new Error(message), { code: 'DCP_CONFIG' });
 }
 
+function sessionFile(sessionId) {
+  if (typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId)) {
+    throw configError('현재 채팅을 확인할 수 없습니다. Codex 채팅에서 다시 실행해 주세요.');
+  }
+  return path.join(os.homedir(), '.dcp', 'sessions', `mode-${sessionId}.json`);
+}
+
 // 설정이 깨졌을 때 기본값으로 돌아가면 끈 기능이 다시 켜지므로 오류로 알린다.
 function readConfig(file) {
   if (!fs.existsSync(file)) return {};
@@ -34,9 +43,19 @@ function readConfig(file) {
   return value;
 }
 
-function writeConfig(file, value) {
+function editConfig(file, change) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+  withLock(`${file}.lock`, () => {
+    const config = readConfig(file);
+    change(config);
+    const temp = `${file}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temp, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      fs.renameSync(temp, file);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  });
 }
 
 // 가장 가까운 .dcp.json, 없으면 가장 가까운 .git이 프로젝트 루트다. 둘 다 없으면 null이다.
@@ -56,12 +75,14 @@ function issueDir(root, value = DEFAULT_DIR) {
   return dir;
 }
 
-function loadConfig(root) {
+function loadConfig(root, sessionId) {
+  const session = sessionId ? readConfig(sessionFile(sessionId)) : {};
   const user = readConfig(userFile());
   const project = root ? readConfig(path.join(root, PROJECT_FILE)) : {};
   const config = { root };
   for (const [feature, { modes, fallback }] of Object.entries(FEATURES)) {
     const places = [
+      [session, '이 채팅'],
       [root && user.projects?.[rootKey(root)], '이 PC의 이 프로젝트'],
       [project, PROJECT_FILE],
       [user, '이 PC의 기본값'],
@@ -79,27 +100,29 @@ function loadConfig(root) {
 const currentPreset = (config) =>
   Object.keys(PRESETS).find((name) => Object.keys(FEATURES).every((feature) => config[feature].mode === PRESETS[name][feature])) ?? null;
 
-// scope: user(이 PC의 이 프로젝트) · shared(.dcp.json) · global(이 PC의 기본값)
+// scope: session(이 채팅) · project(개인 프로젝트) · shared(.dcp.json) · global(개인 기본값)
 // modes: { 기능: 모드 }. null이면 그 범위의 설정을 지운다.
-function setModes(root, scope, modes) {
-  const file = scope === 'shared' ? path.join(root, PROJECT_FILE) : userFile();
-  const config = readConfig(file);
-  let target = config;
-  if (scope === 'user') {
-    config.projects ??= {};
-    target = config.projects[rootKey(root)] ??= {};
-  }
-  for (const [feature, mode] of Object.entries(modes)) {
-    if (mode === null) delete target[feature]; else target[feature] = mode;
-  }
-  if (scope === 'user' && !Object.keys(target).length) delete config.projects[rootKey(root)];
-  writeConfig(file, config);
+function setModes(root, scope, modes, sessionId) {
+  let file = userFile();
+  if (scope === 'shared') file = path.join(root, PROJECT_FILE);
+  if (scope === 'session') file = sessionFile(sessionId);
+  editConfig(file, (config) => {
+    let target = config;
+    if (scope === 'project') {
+      config.projects ??= {};
+      target = config.projects[rootKey(root)] ??= {};
+    }
+    for (const [feature, mode] of Object.entries(modes)) {
+      if (mode === null) delete target[feature]; else target[feature] = mode;
+    }
+    if (scope === 'project' && !Object.keys(target).length) delete config.projects[rootKey(root)];
+  });
 }
 
 function setIssueDir(root, dir) {
   const value = path.relative(root, issueDir(root, dir)).replaceAll('\\', '/');
   const file = path.join(root, PROJECT_FILE);
-  writeConfig(file, { ...readConfig(file), issueDir: value });
+  editConfig(file, (config) => { config.issueDir = value; });
 }
 
 module.exports = { FEATURES, MODES, PRESETS, currentPreset, findRoot, loadConfig, rootKey, setModes, setIssueDir };

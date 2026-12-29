@@ -152,7 +152,7 @@ try {
   const handler = { SessionStart: onStart, PostToolUse: onTool, PostToolUseFailure: onTool, Stop: onStop }[input?.hook_event_name];
   if (!handler || !/^[\w-]{1,128}$/.test(input.session_id ?? '')) throw new Error('Unsupported hook input');
   const root = findRoot(input.cwd ?? process.cwd());
-  const config = root && loadConfig(root);
+  const config = root && loadConfig(root, input.session_id);
   if (config && (config.issues.mode !== 'off' || config.troubleshooting.mode !== 'off')) {
     const result = handler(input, stateDir(root), config);
     if (result) fs.writeSync(1, JSON.stringify(result) + '\n');

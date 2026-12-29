@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 after(() => temps.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 
-const env = () => ({ ...process.env, HOME: home, USERPROFILE: home });
+const env = () => ({ ...process.env, HOME: home, USERPROFILE: home, CODEX_THREAD_ID: '' });
 function run(hook_event_name, fields = {}, session = 'a', cwd = project) {
   const result = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name, session_id: session, cwd, ...fields }), encoding: 'utf8', env: env() });
   assert.equal(result.status, 0, result.stderr);
@@ -134,8 +134,8 @@ test('an unrelated failure never receives a past fix', () => {
   assert.equal(fail('Exit code 1\nSQLiteException: FOREIGN KEY constraint failed'), undefined);
 });
 
-function inject(skill, cwd = project, hook_event_name = 'UserPromptSubmit') {
-  const result = spawnSync(process.execPath, [path.join(plugin, 'hooks', `${skill}.cjs`)], { input: JSON.stringify({ hook_event_name, cwd }), encoding: 'utf8', env: env() });
+function inject(skill, cwd = project, hook_event_name = 'UserPromptSubmit', session_id) {
+  const result = spawnSync(process.execPath, [path.join(plugin, 'hooks', `${skill}.cjs`)], { input: JSON.stringify({ hook_event_name, cwd, session_id }), encoding: 'utf8', env: env() });
   return { ...result, text: result.stdout && JSON.parse(result.stdout).hookSpecificOutput.additionalContext };
 }
 
@@ -186,6 +186,74 @@ test('dev records without asking, stu checks concepts, off stops everything', ()
   assert.match(ok('mode', 'dev', '--global'), /주의: .+이 PC의 이 프로젝트/, 'the project choice still wins');
   ok('mode', 'default');
   assert.equal(preset(), 'dev');
+});
+
+const chat = (id, ...args) => spawnSync(process.execPath, [TOOL, ...args], {
+  cwd: project, encoding: 'utf8', env: { ...env(), CODEX_THREAD_ID: id },
+});
+
+test('Codex modes isolate CLI, learning and issue hooks by chat in one project', () => {
+  assert.equal(chat('a', 'mode', 'off', '--project').status, 0);
+  assert.match(chat('a', 'mode', 'dev').stdout, /이 채팅/);
+  assert.match(chat('b', 'mode', 'stu', '--session').stdout, /이 채팅/);
+  const preset = (id) => JSON.parse(chat(id, 'status').stdout).preset;
+  assert.equal(preset('a'), 'dev');
+  assert.equal(preset('b'), 'stu');
+  assert.equal(preset('new'), 'off');
+  assert.match(inject('understanding', project, 'UserPromptSubmit', 'a').text, /^DCP 개념 학습: 꺼짐/);
+  assert.match(inject('understanding', project, 'SessionStart', 'b').text, /개념 학습 = 물어보기/);
+  for (const session of ['a', 'b']) {
+    fail(FAIL(10, 2), { session });
+    fail(FAIL(11, 2), { session });
+  }
+  assert.match(stop('a').reason, /승인을 묻지 말고/);
+  assert.match(stop('b').reason, /기록 \/ 건너뛰기/);
+  assert.equal(chat('a', 'mode', 'default').status, 0);
+  assert.equal(preset('a'), 'off');
+  assert.equal(preset('b'), 'stu');
+  assert.equal(cli('mode', 'dev', '--session').status, 1);
+  assert.equal(chat('../x', 'mode', 'dev').status, 1);
+  assert.equal(chat('a', 'mode', 'dev', '--session', '--global').status, 1);
+  assert.equal(JSON.parse(ok('status')).preset, 'off');
+});
+
+test('Codex text tools share the CLI thread without UI or unscoped writes', async (t) => {
+  ok('new', '테스트 이슈');
+  fs.mkdirSync(path.join(home, '.dcp'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.dcp/learning.md'), '- [ ] TCP | 네트워크 | 연결 | 2026-12-28\n');
+  const manifest = require('../plugins/dcp/.codex-plugin/plugin.json');
+  const server = require(path.join(plugin, manifest.mcpServers)).mcpServers.dcp;
+  const proc = spawn(server.command, server.args, { cwd: path.resolve(plugin, server.cwd), env: env() });
+  t.after(() => proc.kill());
+  const lines = require('node:readline').createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  async function request(method, params) {
+    proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) + '\n');
+    const reply = JSON.parse((await lines.next()).value);
+    assert.equal(reply.id, id);
+    assert.equal(reply.error, undefined);
+    return reply.result;
+  }
+  const call = (threadId, mode, cwd = project) => request('tools/call', {
+    name: mode ? 'set_dcp_mode' : 'dcp_status', arguments: { cwd, mode }, _meta: { threadId },
+  });
+  const info = await request('initialize', { protocolVersion: '2025-11-25' });
+  assert.equal(info.serverInfo.version, manifest.version);
+  const { tools } = await request('tools/list');
+  assert.deepEqual(info.capabilities, { tools: {} });
+  assert.ok(tools.every(tool => !tool._meta));
+  const text = async (...args) => (await call(...args)).content[0].text;
+  assert.deepEqual(await call('a'), { content: [{ type: 'text', text: '학습 모드 · 미해결 이슈 1개 · 학습 대기 1개 · 최근 이슈 I-0001 테스트 이슈' }] });
+  assert.match(await text('a', 'dev'), /개발/);
+  assert.equal(JSON.parse(chat('a', 'status').stdout).preset, 'dev');
+  assert.match(await text('b'), /^학습 모드/);
+  assert.match(await text('a', 'default'), /학습/);
+  assert.match(await text('b', 'off', home), /끄기/);
+  assert.match(await text('b'), /^꺼짐/);
+  for (const args of [[undefined, 'off'], ['a', '--global'], ['../x', 'dev'], ['a', 'dev', '.']]) {
+    assert.equal((await call(...args)).isError, true);
+  }
+  assert.ok(!fs.existsSync(path.join(home, '.dcp/config.json')));
 });
 
 test('status lists unsolved issues first and works outside a project', () => {
@@ -289,10 +357,10 @@ test('bad input fails without echoing it', () => {
   }
 });
 
-test('shared hooks avoid Claude-only events and every registered command runs', () => {
+test('shared issue hooks avoid Claude-only events and every registered issue command runs', () => {
   const load = (file) => JSON.parse(fs.readFileSync(path.join(plugin, file), 'utf8'));
   const claudeManifest = load('.claude-plugin/plugin.json');
-  const shared = load(load('.codex-plugin/plugin.json').hooks).hooks;
+  const shared = load('hooks/hooks.json').hooks;
   const claudeOnly = load(claudeManifest.hooks).hooks;
   assert.ok(!shared.PostToolUseFailure);
   assert.deepEqual(Object.keys(claudeOnly), ['PostToolUseFailure']);
@@ -309,4 +377,32 @@ test('shared hooks avoid Claude-only events and every registered command runs', 
       }
     }
   }
+});
+
+test('Codex routes DCP shortcuts through the settings skill, including while off', () => {
+  const { command } = require('../plugins/dcp/hooks/codex.json').hooks.UserPromptSubmit[0].hooks[0];
+  const copy = path.join(path.dirname(project), '플러그인 사본');
+  fs.cpSync(plugin, copy, { recursive: true });
+  ok('mode', 'off');
+  const configPath = path.join(home, '.dcp/config.json');
+  const before = fs.readFileSync(configPath, 'utf8');
+  const invoke = (input) => spawnSync(command, { shell: true, env: { ...env(), PLUGIN_ROOT: copy }, encoding: 'utf8', input });
+  const submit = (prompt) => {
+    const result = invoke(JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt }));
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : null;
+  };
+  for (const prompt of ['dcp', 'dcp status', '/dcp dev', 'dcp stu --global', ' dcp default --shared ', 'dcp off']) {
+    const result = submit(prompt);
+    assert.equal(result.hookEventName, 'UserPromptSubmit');
+    assert.match(result.additionalContext, /dcp:settings/);
+    assert.ok(result.additionalContext.includes(path.join(copy, 'skills/settings/SKILL.md')));
+  }
+  for (const prompt of ['dcp dev를 설명해줘', 'dcp off; git status', 'dcp dev\n--global', 'Explain "dcp off"', undefined]) {
+    assert.equal(submit(prompt), null);
+  }
+  const invalid = invoke('private input');
+  assert.equal(invalid.status, 1);
+  assert.doesNotMatch(invalid.stderr + invalid.stdout, /private input/);
+  assert.equal(fs.readFileSync(configPath, 'utf8'), before);
 });

@@ -2,7 +2,7 @@
 
 Codex와 Claude Code가 기능을 구현하는 동안, 그 구현에 쓰인 CS 지식을 사용자가 쌓아 가도록 돕는 플러그인입니다.
 반복된 실패는 이슈 문서로 남기고, 같은 오류가 다시 나면 과거 해결법을 바로 찾아 줍니다.
-`/dcp dev`(개발)와 `/dcp stu`(학습)로 일하는 방식을 바꿉니다.
+Claude Code에서는 `/dcp dev`(개발)와 `/dcp stu`(학습)를, Codex에서는 채팅에 `dcp dev`와 `dcp stu`를 입력해 일하는 방식을 바꿉니다.
 
 ## 동작
 
@@ -81,9 +81,20 @@ Codex와 Claude Code가 기능을 구현하는 동안, 그 구현에 쓰인 CS �
 
 명령 뒤에 `--global`을 붙이면 모든 프로젝트에, `--shared`를 붙이면 `.dcp.json`에 저장합니다. 없으면 이 PC의 이 프로젝트에만 적용합니다.
 
-### Codex와 말로 바꾸기
+### Codex 채팅에서 모드 사용하기
 
-Codex에는 제어판과 `/dcp` 명령이 없습니다. "학습 모드로 바꿔줘", "모든 프로젝트에서 dcp dev로 해줘"처럼 말하면 `settings` 스킬이 바꿉니다. 이 방법은 Claude Code에서도 됩니다.
+| 채팅 입력 | 하는 일 |
+|---|---|
+| `dcp` 또는 `dcp status` | 현재 모드, 최근·미해결 이슈, 나중에 배울 개념 수 확인 |
+| `dcp dev`, `dcp stu`, `dcp off` | 이 채팅만 개발·학습·끄기 모드로 전환 |
+| `dcp default` | 이 채팅의 설정을 지우고 프로젝트 또는 개인 기본값 사용 |
+| `dcp dev --project` | 이 PC에서 이 프로젝트의 새 채팅에 개발 모드 적용 |
+| `dcp stu --global` | 모든 프로젝트의 기본값을 학습 모드로 저장 |
+| `dcp dev --shared` | 프로젝트 공유 설정 `.dcp.json`에 개발 모드 저장 |
+
+같은 프로젝트에서도 채팅 A에서 `dcp dev`, 채팅 B에서 `dcp stu`를 입력하면 각 모드가 독립적으로 유지됩니다. 같은 채팅을 다시 열어도 선택이 남습니다. 이슈 기록은 프로젝트별로, 개념 목록은 사용자별로 공유합니다.
+
+Codex의 `dcp status`는 채팅에 텍스트 한 줄로 답합니다. 입력창 위 상태 표시와 `/dcp band`는 Claude Code에서 제공됩니다.
 
 직접 실행할 수도 있습니다. `dcp.cjs`는 복제한 저장소의 `plugins/dcp/scripts/`에 있습니다.
 
@@ -91,10 +102,10 @@ Codex에는 제어판과 `/dcp` 명령이 없습니다. "학습 모드로 바꿔
 node dcp.cjs mode                          # 현재 모드 확인
 node dcp.cjs mode dev --global
 node dcp.cjs mode issues auto              # 기능 하나만 바꾸기
-node dcp.cjs mode default                  # 이 프로젝트의 개인 설정 지우기
+node dcp.cjs mode default --project        # 이 프로젝트의 개인 설정 지우기
 ```
 
-`이 PC의 이 프로젝트` → `.dcp.json` → `이 PC의 기본값` 순으로 먼저 있는 값을 씁니다. 개인 설정은 `~/.dcp/config.json`에 있습니다. 설정 파일이 깨지면 기본값으로 돌아가지 않고 오류를 알립니다.
+`이 채팅` → `이 PC의 이 프로젝트` → `.dcp.json` → `이 PC의 기본값` → `DCP 기본값` 순으로 기능별로 먼저 있는 값을 씁니다. 채팅 설정은 `~/.dcp/sessions/mode-<채팅 ID>.json`, 개인 설정은 `~/.dcp/config.json`에 있습니다. CLI는 `CODEX_THREAD_ID`가 있으면 이 채팅, 없으면 개인 프로젝트 설정을 바꿉니다. 채팅 ID 없이 `--session`을 쓰면 변경을 거부합니다.
 
 프로젝트에 맞추려면 루트에 `.dcp.json`을 둡니다. 모든 항목은 선택입니다.
 
@@ -128,6 +139,8 @@ node dcp.cjs check
 
 - `plugins/dcp/.codex-plugin/plugin.json`: Codex용 플러그인 진입점과 훅·스킬 경로
 - `plugins/dcp/hooks/hooks.json`: 두 도구가 함께 쓰는 훅 등록. Claude Code에만 있는 `PostToolUseFailure`는 `claude.json`에 따로 둡니다.
+- `plugins/dcp/hooks/codex.json`, `settings.cjs`: Codex 채팅의 DCP 짧은 명령을 설정 스킬에 연결합니다.
+- `plugins/dcp/codex.mcp.json`, `scripts/mcp.cjs`: Codex 채팅용 텍스트 도구입니다. CLI와 같은 설정 함수로 모드를 조회하고 변경합니다.
 - `plugins/dcp/hooks/understanding.cjs`, `troubleshooting.cjs`: 지침, 현재 모드, 학습 목록이나 도구 경로를 전달. 공통 처리는 `inject.cjs`에 있습니다.
 - `plugins/dcp/hooks/issues.cjs`: 실패 저장, 과거 이슈 전달, 턴 종료 요청
 - `plugins/dcp/hooks/panel/register.tsx`: Claude Code 전용 제어판과 슬래시 명령. `claude.json`이 불러오며 Codex는 읽지 않습니다.
@@ -169,17 +182,16 @@ claude plugin install dcp@dcp-local
 
 Claude Code는 설치 즉시 훅이 활성화되며, 새 세션부터 적용됩니다.
 
-Codex는 설치 후 `/hooks`에서 DCP의 훅 7개를 검토·신뢰 승인한 다음 새 채팅을 시작합니다.
+Codex는 설치 후 `/hooks`에서 DCP의 훅 8개를 검토·신뢰 승인한 다음 새 채팅을 시작합니다. 설치와 훅 신뢰 승인은 별개입니다.
 
 | 이벤트 | 훅 |
 |---|---|
 | `SessionStart` | `understanding`, `troubleshooting`, `issues` |
-| `UserPromptSubmit` | `understanding`, `troubleshooting` |
+| `UserPromptSubmit` | `understanding`, `troubleshooting`, `settings` |
 | `PostToolUse`, `Stop` | `issues` |
 
-업데이트하면 기존 훅도 내용 해시가 바뀌어 다시 승인해야 할 수 있습니다. 승인 전에는 실행되지 않습니다.
+로컬 사본을 수정했다면 해당 폴더를 등록한 상태에서 `codex plugin add dcp@dcp-local`로 다시 설치합니다. 업데이트로 훅 정의가 바뀌면 다시 승인해야 할 수 있습니다.
 0.2.0의 `docs/troubleshooting/` 문서는 그대로 남지만 과거 이슈 검색에는 포함되지 않습니다.
-설치·활성화와 훅 신뢰 승인은 별개입니다. 다른 사용자의 승인 상태는 함께 설치되지 않습니다.
 학습 목록과 개인 모드를 저장하는 `~/.dcp/`는 작업 폴더 밖에 있어서 Codex 샌드박스나 Claude Code 권한 설정에 따라 쓰기 승인을 요구할 수 있습니다. 쓰기가 거부되면 AI가 추가할 줄이나 실행할 명령을 대신 보여 줍니다.
 자동 훅 외에 직접 호출하려면 `understanding`, `troubleshooting`, `settings` 스킬을 선택합니다.
 소스를 수정한 뒤에는 Codex의 설치 흐름으로 갱신하고 새 채팅에서 확인합니다. 설치 캐시를 직접 수정하지 않습니다.
@@ -199,9 +211,12 @@ claude plugin test plugins/dcp     # 제어판과 슬래시 명령
 3. 새 채팅에서 `아까 몰랐던 거 설명해줘`라고 묻습니다. 목록을 읽고 그림을 포함해 설명하는지 확인합니다.
 4. 같은 테스트를 두 번 실패시킵니다. 턴이 끝날 때 기록 선택지가 나오고, `기록`을 고르면 `이슈/날짜/`에 문서가 생기는지 확인합니다.
 5. 이슈를 해결로 바꾼 뒤 새 채팅에서 같은 실패를 냅니다. 과거 원인과 해결법을 먼저 언급하는지 확인합니다.
-6. `/dcp off`로 끄고 같은 실패를 냅니다. 기록 요청이 나오지 않는지 확인합니다.
+6. Codex에서 `dcp off`(Claude Code에서는 `/dcp off`)로 끄고 같은 실패를 냅니다. 기록 요청이 나오지 않는지 확인합니다.
+7. Codex에서 `dcp status`로 꺼짐을 확인하고, `dcp stu`로 다시 켭니다.
+8. 같은 프로젝트에서 새 채팅 두 개를 열어 각각 `dcp dev`, `dcp stu`를 입력합니다. 두 채팅에서 `dcp status`를 실행하고, 한쪽만 기본값을 복원한 뒤 다른 쪽의 모드가 유지되는지 확인합니다.
 
-0.3.0은 Claude Code에서 4번의 감지와 기록을 확인했고, 나머지 시나리오는 아직 검증하지 않았습니다. 확인한 범위는 [0.3.0 검증 기록](docs/validation/2026-12-28-issue-tracking.md)에 있습니다.
+0.3.1은 Windows의 격리된 Codex 환경에서 로컬 플러그인 설치, 훅 8개와 스킬 3개 로드를 확인했습니다. 테스트용 모델 응답으로 `dcp status`와 `dcp dev`의 설정 스킬 연결을 확인했고, 합성 실패를 두 번 입력했을 때 턴 종료 훅이 이슈 기록 절차를 이어가는 것도 확인했습니다. 이 환경에서는 Windows 셸 실행기가 시작되지 않아 실제 명령 실패부터 기록까지의 전체 흐름은 검증하지 못했습니다.
+0.3.0의 Claude Code 실제 대화에서 확인한 실패 감지와 이슈 기록 범위는 [0.3.0 검증 기록](docs/validation/2026-12-28-issue-tracking.md)에 있습니다.
 이전 버전의 실제 런타임 기록은 [0.2.0](docs/validation/2026-11-03-codex-compatibility.md)과 [0.1.2](docs/validation/2026-11-01-auto-hooks.md)를 참고하세요.
 
 ## 한계

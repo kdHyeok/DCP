@@ -13,7 +13,8 @@ const HELP = `사용법 (프로젝트 폴더에서 실행)
                                              off(끄기) | default(기본, 설정 지우기)
   node dcp.cjs mode <기능> <값> [범위]         기능 하나만 바꾼다. issues(이슈) | learning(학습): auto(자동) | ask(물어보기) | off(끄기)
                                              troubleshooting(트러블슈팅): on(켜기) | off(끄기), 공통: default(기본)
-                                             범위: 없음 = 이 PC의 이 프로젝트, --global = 이 PC의 모든 프로젝트, --shared = .dcp.json(커밋용)
+                                             --session = 이 채팅(Codex 기본), --project = 개인 프로젝트(일반 터미널 기본)
+                                             --global = 이 PC의 모든 프로젝트, --shared = .dcp.json(커밋용)
 이슈
   node dcp.cjs new "제목" [--type 버그] [--severity 보통] [--refs F13,#42] [--sig 지문,지문] [--error "핵심 오류 문구"]
   node dcp.cjs find "오류 문구 | 낱말 | 관련 번호 | I-0001 | 지문"
@@ -44,17 +45,17 @@ function presetLabel(config) {
   return name ? `${PRESETS[name].label}(${name})` : '직접 설정';
 }
 
-function describe(root) {
-  const config = loadConfig(root);
+function describe(root, sessionId) {
+  const config = loadConfig(root, sessionId);
   const rows = Object.entries(FEATURES).map(([key, { label }]) => `${label}(${key}): ${MODES[config[key].mode]}(${config[key].mode}) ← ${config[key].source}`);
   return [`모드: ${presetLabel(config)}`, ...rows, root ? `이슈 폴더: ${config.dir}` : '프로젝트 밖이라 이슈는 기록하지 않는다'].join('\n');
 }
 
-function status(root) {
-  const config = loadConfig(root);
+function status(root, sessionId) {
+  const config = loadConfig(root, sessionId);
   const issues = root ? loadIssues(config.dir) : [];
   const open = issues.filter((issue) => issue.status !== '해결');
-  return JSON.stringify({
+  return {
     project: root && path.basename(root),
     preset: currentPreset(config),
     presets: Object.entries(PRESETS).map(([key, { label }]) => ({ key, label })),
@@ -64,18 +65,18 @@ function status(root) {
       recent: [...open.reverse(), ...issues.filter((issue) => issue.status === '해결').reverse()].slice(0, 5)
         .map(({ id, title, status, date }) => ({ id, title, status, date })) },
     learning: { pending: pendingConcepts().names.length },
-  });
+  };
 }
 
 const labels = (items) => Object.fromEntries(Object.entries(items).map(([name, { label }]) => [name, label]));
 
-function mode(root, args) {
+function mode(root, args, sessionId) {
   const scopes = args.filter((arg) => arg.startsWith('--'));
   const values = args.filter((arg) => !arg.startsWith('--'));
-  if (!args.length) return describe(root);
-  if (!values.length || values.length > 2 || scopes.length > 1 || scopes.some((scope) => !['--global', '--shared'].includes(scope))) fail(HELP);
-  const scope = scopes[0]?.slice(2) ?? 'user';
-  if (!root && scope !== 'global') fail('프로젝트 폴더가 아닙니다. 모든 프로젝트에 적용하려면 --global을 붙이세요.');
+  if (!args.length) return describe(root, sessionId);
+  if (!values.length || values.length > 2 || scopes.length > 1 || scopes.some((scope) => !['--session', '--project', '--global', '--shared'].includes(scope))) fail(HELP);
+  const scope = scopes[0]?.slice(2) ?? (sessionId ? 'session' : 'project');
+  if (!root && ['project', 'shared'].includes(scope)) fail('프로젝트 폴더가 아닙니다. 모든 프로젝트에 적용하려면 --global을 붙이세요.');
   let next;
   if (values.length === 1) {
     const name = pick({ ...labels(PRESETS), default: '기본' }, values[0]);
@@ -85,25 +86,26 @@ function mode(root, args) {
     const value = pick({ ...Object.fromEntries(FEATURES[feature].modes.map((name) => [name, MODES[name]])), default: '기본' }, values[1]);
     next = { [feature]: value === 'default' ? null : value };
   }
-  setModes(root, scope, next);
-  const applied = loadConfig(root);
+  setModes(root, scope, next, sessionId);
+  const applied = loadConfig(root, sessionId);
   const hidden = Object.keys(next).filter((feature) => next[feature] !== null && applied[feature].mode !== next[feature]);
   const lines = Object.keys(next).map((feature) => `${FEATURES[feature].label}: ${MODES[applied[feature].mode]}(${applied[feature].mode})`);
-  return [`모드: ${presetLabel(applied)}`, lines.join(', '),
+  return [`모드: ${presetLabel(applied)}${scope === 'session' ? ' · 이 채팅' : ''}`, lines.join(', '),
     ...hidden.map((feature) => `주의: 저장했지만 이 프로젝트에서는 ${FEATURES[feature].label}에 "${applied[feature].source}" 값이 우선한다.`)].join('\n');
 }
 
 function main([command, ...args]) {
   if (!command || command === 'help') return HELP;
   const root = findRoot(process.cwd());
-  if (command === 'status') return status(root);
-  if (command === 'mode') return mode(root, args);
+  const sessionId = process.env.CODEX_THREAD_ID;
+  if (command === 'status') return JSON.stringify(status(root, sessionId));
+  if (command === 'mode') return mode(root, args, sessionId);
   if (!['new', 'find', 'check', 'dir'].includes(command)) fail(HELP);
   if (!root) fail('프로젝트를 찾을 수 없습니다. git 저장소나 .dcp.json이 있는 폴더에서 실행하세요.');
   if (command === 'dir') {
     if (args.length !== 1) fail(HELP);
     setIssueDir(root, args[0]);
-    return describe(root);
+    return describe(root, sessionId);
   }
   const { dir } = loadConfig(root);
   if (command === 'new') {
@@ -127,4 +129,8 @@ function main([command, ...args]) {
   return `이슈 ${issues.length}건 검사 통과`;
 }
 
-try { console.log(main(process.argv.slice(2))); } catch (error) { console.error(error.message); process.exitCode = 1; }
+if (require.main === module) {
+  try { console.log(main(process.argv.slice(2))); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}
+
+module.exports = { status, mode };
