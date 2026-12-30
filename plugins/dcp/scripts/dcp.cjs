@@ -2,6 +2,7 @@
 const path = require('node:path');
 const { FEATURES, MODES, PRESETS, currentPreset, findRoot, loadConfig, setModes, setIssueDir } = require('./config.cjs');
 const pendingConcepts = require('./learning.cjs');
+const { TARGETS, capture } = require('./capture.cjs');
 const { ENUMS, brief, checkIssue, createIssue, loadIssues, search, writeList } = require('./issues.cjs');
 
 const HELP = `사용법 (프로젝트 폴더에서 실행)
@@ -18,6 +19,10 @@ const HELP = `사용법 (프로젝트 폴더에서 실행)
 이슈
   node dcp.cjs new "제목" [--type 버그] [--severity 보통] [--refs F13,#42] [--sig 지문,지문] [--error "핵심 오류 문구"]
   node dcp.cjs find "오류 문구 | 낱말 | 관련 번호 | I-0001 | 지문"
+  node dcp.cjs capture <I-0001> <전|후> web <주소> [--gif 초] [--do "자바스크립트"] [--size 1280x800]
+  node dcp.cjs capture <I-0001> <전|후> android [--gif 초] [--do "adb shell 명령"] [--device 기기]
+  node dcp.cjs capture <I-0001> <전|후> window "창 제목" [--gif 초]
+                                             화면을 이슈의 증거 폴더에 저장한다. --gif는 1~10초, 없으면 이미지 한 장
   node dcp.cjs check                         형식, 링크, 증거, 개인정보 패턴을 검사하고 목록을 갱신한다
   node dcp.cjs status                        모드, 이슈, 학습 목록을 JSON으로 출력한다 (제어판용)
   node dcp.cjs dir <폴더>                     이슈 폴더를 바꾼다. 기존 이슈는 옮기지 않는다 (.dcp.json)`;
@@ -100,7 +105,7 @@ function main([command, ...args]) {
   const sessionId = process.env.CODEX_THREAD_ID;
   if (command === 'status') return JSON.stringify(status(root, sessionId));
   if (command === 'mode') return mode(root, args, sessionId);
-  if (!['new', 'find', 'check', 'dir'].includes(command)) fail(HELP);
+  if (!['new', 'find', 'check', 'dir', 'capture'].includes(command)) fail(HELP);
   if (!root) fail('프로젝트를 찾을 수 없습니다. git 저장소나 .dcp.json이 있는 폴더에서 실행하세요.');
   if (command === 'dir') {
     if (args.length !== 1) fail(HELP);
@@ -115,6 +120,13 @@ function main([command, ...args]) {
     return createIssue(dir, { title: args[0], type, severity, refs: split(refs), signatures: split(sig), errors: error ? [error] : [] });
   }
   const issues = loadIssues(dir);
+  if (command === 'capture') {
+    const [id, shot, target, ...others] = args;
+    const issue = issues.find((item) => item.id === id) ?? fail(`이슈를 찾을 수 없습니다: ${id ?? ''}`);
+    if (!['전', '후'].includes(shot) || !Object.hasOwn(TARGETS, target ?? '')) fail(HELP);
+    const value = target === 'android' ? undefined : others.shift();
+    return capture(issue, shot, target, value, options(others, ['gif', 'do', 'size', 'device']));
+  }
   if (command === 'find') {
     if (!args.length) fail(HELP);
     const found = search(args.join(' '), issues);
@@ -130,7 +142,7 @@ function main([command, ...args]) {
 }
 
 if (require.main === module) {
-  try { console.log(main(process.argv.slice(2))); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  (async () => console.log(await main(process.argv.slice(2))))().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
 
 module.exports = { status, mode };

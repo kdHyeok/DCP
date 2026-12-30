@@ -7,7 +7,7 @@ const path = require('node:path');
 const TEMPLATE = path.join(__dirname, '../skills/troubleshooting/template.md');
 const ENUMS = {
   status: ['조사중', '해결', '보류', '재발'],
-  type: ['버그', '성능', '환경', '데이터', '보안'],
+  type: ['버그', '화면', '성능', '환경', '데이터', '보안'],
   severity: ['높음', '보통', '낮음'],
   portfolio: ['아니오', '후보', '발행'],
 };
@@ -110,15 +110,19 @@ function parseHeader(content) {
   return header;
 }
 
+const uncomment = (text) => text.replace(/<!--[\s\S]*?-->/g, '').trim();
 const section = (content, name) =>
   content.split(/^## /m).find((part) => part.startsWith(name))?.split('\n').slice(1).join('\n').trim() ?? '';
 
-function summaryFields(content) {
+const SUMMARY = ['증상', '원인', '해결', '하지 말 것', '확인 명령'];
+
+// "- 이름: 값" 줄을 읽는다. 값은 다음 줄로 이어질 수 있다.
+function readFields(text, names) {
   const fields = {};
   let key;
-  for (const line of section(content, '빠른 요약').split('\n')) {
-    const match = line.match(/^- (증상|원인|해결|하지 말 것|확인 명령):\s*(.*)$/);
-    if (match) { key = match[1]; fields[key] = match[2].trim(); }
+  for (const line of text.split('\n')) {
+    const match = line.match(/^- ([^:]+):\s*(.*)$/);
+    if (match && names.includes(match[1])) { key = match[1]; fields[key] = match[2].trim(); }
     else if (key && line.trim()) fields[key] = `${fields[key]} ${line.trim()}`.trim();
   }
   return fields;
@@ -139,7 +143,7 @@ function loadIssues(root) {
     const header = parseHeader(content);
     const lists = Object.fromEntries(LISTS.map((key) => [key, header?.[key] ?? []]));
     return { title: '', status: '', ...header, ...lists, id: header?.id ?? id, fileId: id, date, path: `${date}/${name}`,
-      file, content, valid: header !== null, summary: summaryFields(content), mtime: fs.statSync(file).mtimeMs };
+      file, content, valid: header !== null, summary: readFields(section(content, '빠른 요약'), SUMMARY), mtime: fs.statSync(file).mtimeMs };
   });
 }
 
@@ -183,7 +187,7 @@ function matchFailure(output, signature, issues) {
 }
 
 function brief(issue) {
-  const rows = ['증상', '원인', '해결', '하지 말 것', '확인 명령']
+  const rows = SUMMARY
     .filter((name) => issue.summary[name]).map((name) => `  - ${name}: ${issue.summary[name].slice(0, 300)}`);
   return [`${issue.id} [${issue.status}] ${issue.title} → ${issue.file}`, ...rows].join('\n');
 }
@@ -206,6 +210,23 @@ function writeList(root) {
   if (!fs.existsSync(file) || read(file) !== text) fs.writeFileSync(file, text);
 }
 
+// 사람에게 보여 줄 후보는 빈 절이나 근거 없는 전후 비교를 허용하지 않는다.
+function checkPortfolio(issue, evidence, need) {
+  need(issue.status === '해결', '포폴 후보는 해결된 이슈만 됩니다');
+  const steps = section(issue.content, '2. 원인 파악 과정');
+  need(/^\|\s*\d+\s*\|/m.test(steps), '포폴 후보는 2. 원인 파악 과정의 표에 가설과 결과가 필요합니다');
+  for (const name of ['1. 문제', '3. 원인', '4. 해결 시도', '5. 해결과 검증', '7. 배운 점과 예방책'])
+    need(uncomment(section(issue.content, name)), `포폴 후보는 ${name} 절을 채워야 합니다`);
+  need(IMAGE.test(evidence) || /^\|.*\d.*\|/m.test(evidence), '포폴 후보는 전과 후에 이미지나 수치 표가 필요합니다');
+  const memo = readFields(uncomment(section(issue.content, '포트폴리오 메모')), ['내 역할', '선택 이유']);
+  need(memo['내 역할'], '포트폴리오 메모의 내 역할이 비었습니다. 사용자에게 듣지 못했으면 "미확인"으로 적으세요');
+  need(memo['선택 이유'], '포트폴리오 메모의 선택 이유가 비었습니다');
+  if (issue.portfolio === '발행') need(!/^미확인/.test(memo['내 역할'] ?? ''), '발행하려면 사용자에게 내 역할을 확인하세요');
+}
+
+const IMAGE = /!\[[^\]]*\]\([^)]+\)/;
+const hasShot = (evidence, shot) => new RegExp(`!\\[[^\\]]*\\]\\(<?(?:[^)>]*/)?${shot}(?:-\\d+)?\\.\\w+>?\\)`).test(evidence);
+
 function checkIssue(issue) {
   const errors = [];
   const need = (ok, message) => { if (!ok) errors.push(`${issue.path} → ${message}`); };
@@ -216,11 +237,17 @@ function checkIssue(issue) {
   for (const [key, values] of Object.entries(ENUMS)) need(values.includes(issue[key]), `${key}는 ${values.join(' | ')} 중 하나입니다`);
   need(issue.created === issue.date, 'created와 폴더 날짜가 다릅니다');
   need(issue.summary['증상'], '빠른 요약의 증상이 비었습니다');
+  const evidence = uncomment(section(issue.content, '6. 전과 후'));
+  const missing = issue.type === '화면' ? ['전', '후'].filter((shot) => !hasShot(evidence, shot)) : [];
   if (issue.status === '해결') {
     need(DATE.test(issue.resolved ?? ''), '해결된 이슈에는 resolved 날짜가 필요합니다');
-    for (const name of ['원인', '해결', '하지 말 것', '확인 명령']) need(issue.summary[name], `빠른 요약의 ${name} 항목이 비었습니다`);
-    const evidence = section(issue.content, '6. 전과 후').replace(/<!--[\s\S]*?-->/g, '');
-    need(/!\[[^\]]*\]\([^)]+\)|미수집|해당 없음|\|.*\|/.test(evidence), '전과 후에 이미지나 수치 표를 넣거나 "미수집: 이유"를 적으세요');
+    for (const name of SUMMARY.slice(1)) need(issue.summary[name], `빠른 요약의 ${name} 항목이 비었습니다`);
+    if (issue.type === '화면') need(!missing.length || /미수집:[ \t]*\S/.test(evidence), `화면 문제는 전과 후에 ${missing.join('·')} 이미지가 필요합니다. capture로 찍거나 "미수집: 이유"를 적으세요`);
+    else need(IMAGE.test(evidence) || /미수집|해당 없음|\|.*\|/.test(evidence), '전과 후에 이미지나 수치 표를 넣거나 "미수집: 이유"를 적으세요');
+  }
+  if (['후보', '발행'].includes(issue.portfolio)) {
+    need(!missing.length, `화면 문제는 ${missing.join('·')} 이미지가 없으면 포폴 후보가 될 수 없습니다`);
+    checkPortfolio(issue, evidence, need);
   }
   if (issue.portfolio === '발행') need(issue.published, '발행한 이슈에는 published 주소가 필요합니다');
   for (const [, target] of issue.content.replace(/```[\s\S]*?```/g, '').matchAll(/\]\(<?([^)>]+)>?\)/g)) {

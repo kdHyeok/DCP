@@ -54,6 +54,8 @@ Claude Code에서는 `/dcp dev`(개발)와 `/dcp stu`(학습)를, Codex에서는
     증거/I-0001/          화면, GIF
 ```
 
+- 화면 문제는 고치기 전과 후를 이미지나 GIF로 찍어 증거 폴더에 남깁니다. 둘 중 하나라도 없으면 이유를 적어야 해결로 둘 수 있고, 포트폴리오 후보는 될 수 없습니다.
+- 포트폴리오 후보는 원인, 시도, 검증, 전후 비교와 `포트폴리오 메모`(내 역할, 선택 이유)가 비어 있으면 검사에서 걸립니다. 내 역할은 사용자가 말한 것만 적습니다.
 - 문서 앞의 `빠른 요약`(증상·원인·해결·하지 말 것·확인 명령)은 AI가 다음에 찾아 쓰고, 뒤의 자세한 과정과 전후 비교는 사람이 읽습니다. 구조는 [템플릿](plugins/dcp/skills/troubleshooting/template.md)을 따릅니다.
 - 첫 시도에 풀린 오타나 먼저 쓴 테스트의 예정된 실패는 기록하지 않습니다. 못 푼 문제는 `조사중`으로 남깁니다.
 - 실패 원본은 저장소가 아닌 `~/.dcp/state/`에 저장하며, 토큰·이메일·카드번호 같은 패턴을 가립니다.
@@ -136,6 +138,24 @@ node dcp.cjs new "저장할 때 외래 키 오류" --refs F13 --error "FOREIGN K
 node dcp.cjs check
 ```
 
+### 화면 찍기
+
+```powershell
+node dcp.cjs capture I-0001 전 web http://localhost:3000 --do "document.querySelector('#save').click()"
+node dcp.cjs capture I-0001 전 android --gif 5 --do "input tap 540 1200"
+node dcp.cjs capture I-0001 후 window "창 제목" --gif 5
+```
+
+| 대상 | 찍는 방법 | 필요한 것 |
+|---|---|---|
+| `web` | 로그인하지 않은 빈 브라우저로 주소를 열어 찍고 콘솔 오류를 함께 알림. `--size 1280x800` | Chrome 또는 Edge |
+| `android` | 연결된 기기나 가상 기기. 여러 대면 `--device` | Android SDK의 `adb` |
+| `window` | 제목이 맞는 창 하나. 다른 창에 가려져도 찍힘. 최소화한 창은 안 됨 | Windows 10 이상 |
+
+- `--gif 초`(1~10)는 GIF로 저장하며 `ffmpeg`가 필요합니다. 없으면 이미지 한 장을 찍습니다.
+- `--do`는 찍는 동안 할 동작입니다. 웹은 자바스크립트, Android는 `adb shell` 명령입니다. 창은 `recording started`가 나온 뒤 직접 재현합니다.
+- 전체 화면은 찍지 않고 이미 찍은 파일은 덮어쓰지 않습니다. 이미지 속 개인정보는 자동으로 가리지 못하므로 찍은 뒤 확인해야 합니다.
+
 설계 배경은 [이슈 자동 기록과 모드](docs/design/2026-12-28-issue-tracking-and-modes.md)와 [개념 학습](docs/design/2026-11-03-learning-and-troubleshooting-hooks.md) 문서에 있습니다.
 0.1.x의 서술형 이해도 확인 검증 기록은 [자동 훅 검증 결과](docs/validation/2026-11-01-auto-hooks.md)에 남아 있습니다.
 
@@ -148,7 +168,7 @@ node dcp.cjs check
 - `plugins/dcp/hooks/understanding.cjs`, `troubleshooting.cjs`: 지침, 현재 모드, 학습 목록이나 도구 경로를 전달. 공통 처리는 `inject.cjs`에 있습니다.
 - `plugins/dcp/hooks/issues.cjs`: 실패 저장, 과거 이슈 전달, 턴 종료 요청
 - `plugins/dcp/hooks/panel/register.tsx`: Claude Code 전용 제어판과 슬래시 명령. `claude.json`이 불러오며 Codex는 읽지 않습니다.
-- `plugins/dcp/scripts/`: 명령줄 `dcp.cjs`, 설정 `config.cjs`, 이슈 함수 `issues.cjs`, 학습 목록 `learning.cjs`
+- `plugins/dcp/scripts/`: 명령줄 `dcp.cjs`, 설정 `config.cjs`, 이슈 함수 `issues.cjs`, 화면 찍기 `capture.cjs`와 `window.ps1`, 학습 목록 `learning.cjs`
 - `plugins/dcp/skills/`: `understanding`, `troubleshooting`(템플릿 포함), `settings`
 - `.agents/plugins/marketplace.json`: 설치할 수 있는 로컬 마켓플레이스
 - `plugins/dcp/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: Claude Code용 매니페스트와 마켓플레이스. Codex는 `.codex-plugin`을 먼저 읽으므로 영향받지 않습니다.
@@ -227,7 +247,7 @@ claude plugin test plugins/dcp     # 제어판과 슬래시 명령
 
 도구 실행을 차단하는 플러그인이 아닙니다. 개념 선정, 기록 여부, 원인 분석은 모델이 판단하므로 틀리거나 빠뜨릴 수 있습니다.
 **Codex는 훅에 종료 코드를 주지 않아** 출력에 알려진 실패 문구가 있을 때만 실패로 봅니다. 문구 없이 끝난 실패는 놓칩니다. Claude Code는 실패 전용 이벤트로 받습니다.
-화면이 이상하거나 계산이 틀린 것은 훅이 알 수 없습니다. 사용자가 알리거나 테스트가 잡아야 합니다.
+화면이 이상하거나 계산이 틀린 것은 훅이 알 수 없습니다. 사용자가 알리거나 테스트가 잡아야 합니다. Android Studio나 VS Code에서 직접 디버깅한 내용도 알려 주어야 기록합니다.
 민감정보 가리기는 패턴 검사라 모두 찾지 못하고, 이미지 속 글자는 보지 않습니다.
 새 채팅으로 이어지는 것은 학습 목록과 이슈 문서이고, 진행 중이던 질문은 이어지지 않습니다.
 일반 Codex·Claude Code 대화의 저장·전송 정책은 그대로 적용됩니다. DCP 훅은 사용자 메시지를 저장하지 않습니다. 실패한 명령과 출력 일부는 가린 뒤 이 PC에만 저장하며 외부로 전송하지 않습니다.
